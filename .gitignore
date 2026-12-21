@@ -1,0 +1,26 @@
+# Python environments and generated files
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Secrets and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local conversations and logs
+chat_history/
+*.log
+
+# Private knowledge-base content and generated vector data
+knowledge_base/*.txt
+knowledge_base/vector_store.json
+chroma_db_storage/
+Code_snippet/chroma_db_storage/
+
+# OS files
+.DS_Store
+Thumbs.db
