@@ -2,30 +2,34 @@ import os
 import json
 from datetime import datetime
 from dotenv import load_dotenv
+from google.cloud import storage
 
 load_dotenv()
 
-CHAT_FOLDER = os.getenv("CHATS_FOLDER", "chat_history")
+BUCKET_NAME = os.getenv("CHATS_BUCKET", "chat_history")
+
+client = storage.Client(project="floci-local")
+bucket = client.bucket(BUCKET_NAME)
+
+if not bucket.exists():
+    client.create_bucket(BUCKET_NAME)
 
 
 def list_chats():
-    if not os.path.exists(CHAT_FOLDER):
-        return []
-
     chats = []
-    for filename in os.listdir(CHAT_FOLDER):
-        if not filename.endswith(".json"):
+
+    for blob in client.list_blobs(BUCKET_NAME):
+        if not blob.name.endswith(".json"):
             continue
 
-        path = os.path.join(CHAT_FOLDER, filename)
-        data = load_chat(path)
+        data = load_chat(blob.name)
         if not data:
             continue
 
         messages = data.get("messages", [])
         chats.append({
-            "file": filename,
-            "path": path,
+            "file": blob.name.split("/")[-1],
+            "path": blob.name,
             "title": data.get("title", "Untitled Chat"),
             "updated_at": data.get("updated_at", ""),
             "message_count": len(messages),
@@ -34,20 +38,18 @@ def list_chats():
     chats.sort(key=lambda c: c["file"], reverse=True)
     return chats
 
-
 def load_chat(path):
-    if not os.path.exists(path):
+    blob = bucket.blob(path)
+
+    if not blob.exists():
         return None
 
     try:
-        with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
+        return json.loads(blob.download_as_text(encoding="utf-8"))
     except Exception:
         return None
 
-
 def save_chat(path, messages, title=None):
-    os.makedirs(CHAT_FOLDER, exist_ok=True)
     messages = [
         message.model_dump(exclude_unset=True, mode="json")
         if hasattr(message, "model_dump")
@@ -57,7 +59,7 @@ def save_chat(path, messages, title=None):
 
     if not path:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        path = os.path.join(CHAT_FOLDER, f"{timestamp}.json")
+        path = f"{timestamp}.json"
 
     if not title:
         first_user_msg = next(
@@ -76,9 +78,9 @@ def save_chat(path, messages, title=None):
         "messages": messages,
     }
 
-    tmp_path = path + ".tmp"
-    with open(tmp_path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
-
-    os.replace(tmp_path, path)
+    blob = bucket.blob(path)
+    blob.upload_from_string(
+        json.dumps(data, indent=2, ensure_ascii=False),
+        content_type="application/json",
+    )
     return path
