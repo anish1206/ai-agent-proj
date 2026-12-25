@@ -1,9 +1,11 @@
 from openai import OpenAI
 from dotenv import load_dotenv
 import os
+import mcp_client
+import atexit
 
 from memory import list_chats, save_chat, load_chat
-from tools import TOOLS, invoke_tool
+from tools import TOOLS as LOCAL_TOOLS, invoke_tool as invoke_local_tools
 from Utilities.utilities import log
 import json
 from detect_prompt_injection import detect_prompt_injection
@@ -14,6 +16,16 @@ client = OpenAI(
     base_url=os.getenv("BASE_URL"),
     api_key=os.getenv("API_KEY")
 )
+
+#===================================================
+#Connects to MCP server and sure it stops when program ends/exits
+
+print("DEBUG: Starting MCP client...")
+mcp_client.start()
+print("DEBUG: MCP client started.")
+atexit.register(mcp_client.stop)
+
+combined_tools = LOCAL_TOOLS + mcp_client.TOOLS
 #===================================================
 messages = []
 chat_file_path = None
@@ -111,11 +123,12 @@ while True:
     })
 
     # Chained tool calling, keep calling the model until it stops asking for tools - Agent loop
+
     for step in range(int(os.getenv("MAX_STEPS"))):
         response = client.chat.completions.create(
             model=os.getenv("MODEL"),
             messages=messages,
-            tools=TOOLS,
+            tools=combined_tools,
         )
         msg = response.choices[0].message
 
@@ -130,10 +143,15 @@ while True:
             function_name = tool_call.function.name
             function_args = json.loads(tool_call.function.arguments or "{}")
 
-            log(f"  Tool ↣ {function_name}({function_args})")
-
             try:
-                result = invoke_tool(function_name, function_args)
+                if function_name in mcp_client.NAMES:
+                    # Execute tool via MCP client
+                    result = mcp_client.run_tool(tool_call)
+                    log(f"  Tool[MCP] ↣ {function_name}({function_args})")
+                else:
+                    # Execute local tool
+                    log(f"  Tool ↣ {function_name}({function_args})")
+                    result = invoke_local_tools(function_name, function_args)
             except Exception as e:
                 result = f"Error after calling {function_name}: {e}"
 

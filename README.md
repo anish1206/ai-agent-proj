@@ -2,7 +2,7 @@
 
 # Agentic AI Assistant
 
-**A tool-using company assistant with RAG retrieval, chat memory, and prompt-injection defense**
+**An Agentic AI assistant with multiple local and external (via MCP) tools calling capability (like RAG), having persistent chat memory and ML based prompt injection defense.**
 
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![OpenAI](https://img.shields.io/badge/OpenAI-Compatible-412991?style=for-the-badge&logo=openai&logoColor=white)](https://platform.openai.com/)
@@ -35,7 +35,7 @@ The system is designed so that:
 
 | Capability | What it does |
 |---|---|
-| **Chained tool calling** | The model can request tools repeatedly until it has enough context to answer (bounded by `MAX_STEPS`) |
+| **Local + MCP tool calling** | The model can request in-process tools or tools discovered from the utility MCP server, chaining calls up to `MAX_STEPS` |
 | **Policy-grounded RAG** | Company docs are chunked, embedded, and ranked with cosine similarity; answers cite sources like `leave_policy.txt #3` |
 | **Chat persistence** | Conversations are saved and resumed from a Google Cloud Storage bucket |
 | **Session commands** | `/new`, `/chats`, and `/resume` manage conversation lifecycle without leaving the CLI |
@@ -46,7 +46,7 @@ The system is designed so that:
 
 ## Architecture
 
-![img.png](Architecture.png)
+![img.png](final_architecture.png)
 
 ---
 
@@ -55,8 +55,8 @@ The system is designed so that:
 1. **Ingress** — User message enters `ai.py` (exit on `q` / `bye`).
 2. **Safety** — `detect_prompt_injection` classifies the text first. Flagged inputs are rejected and never appended to the conversation.
 3. **Session** — `/new`, `/chats`, and `/resume` short-circuit into `memory.py` without calling the model.
-4. **Planning** — Normal turns are sent to the chat model with the registered `TOOLS` schema.
-5. **Acting** — On `tool_calls`, each tool runs via `invoke_tool`; results are appended as `role: tool` and the model is called again (up to `MAX_STEPS`).
+4. **Planning** — Normal turns are sent to the chat model with local tool schemas and MCP tool schemas discovered at startup.
+5. **Acting** — On `tool_calls`, local calls run through `invoke_tool` and MCP calls through `mcp_client`; results are appended as `role: tool` and the model is called again (up to `MAX_STEPS`).
 6. **Answering** — When the model stops requesting tools, the reply is printed and persisted with `save_chat`.
 7. **Grounding** — Policy questions must use `search_knowledge_base` first; company facts are not invented from parametric knowledge.
 
@@ -66,20 +66,22 @@ The system is designed so that:
 
 ### Agent loop (`ai.py`)
 
-The core runtime is a bounded agent loop: for up to `MAX_STEPS` iterations, the assistant either finishes with a natural-language reply or continues chaining tool calls. A system prompt encodes company behavior — use tools for live facts, RAG for policy, cite sources, stay concise.
+The core runtime is a bounded agent loop: for up to `MAX_STEPS` iterations, the assistant either finishes with a natural-language reply or continues chaining local and MCP tool calls. A system prompt encodes company behavior — use tools for live facts, RAG for policy, cite sources, stay concise.
 
 ### Tools (`tools.py`)
 
-Tools are declared in OpenAI function-calling format and mapped to Python callables:
+Local tools are declared in OpenAI function-calling format and mapped to Python callables:
 
-| Tool | Role |
+| Local tool | Role |
 |---|---|
-| `get_current_time` | Local datetime |
-| `get_current_city` | User location context |
 | `get_current_weather` | Live conditions via `wttr.in` |
 | `search_knowledge_base` | Semantic search over company policy docs |
 
 `invoke_tool` resolves the function by name and inspects its signature so zero-arg tools are called cleanly.
+
+### MCP client (`mcp_client.py`)
+
+At startup, the agent connects to `mcp_servers/utility_server.py` over stdio and discovers its tools. Their schemas are combined with the local tool schemas sent to the chat model. When the model requests a tool, `ai.py` routes it to the MCP client if its name was discovered there; otherwise it invokes the local implementation. MCP calls run on the client's asyncio event-loop thread, while the agent waits for each result before continuing the conversation.
 
 ### RAG pipeline (`rag.py`)
 
@@ -105,7 +107,7 @@ Before the agent loop sees user text, a pretrained **SVM** with a **TF-IDF** vec
 
 ### MCP servers (`mcp_servers/`)
 
-The same capabilities are packaged as **FastMCP** servers for Model Context Protocol clients:
+The project also provides these **FastMCP** servers for Model Context Protocol clients:
 
 | Server | Tools |
 |---|---|
@@ -113,7 +115,7 @@ The same capabilities are packaged as **FastMCP** servers for Model Context Prot
 | `weather_server.py` | `get_city_weather` |
 | `knowledgeBase_server.py` | `search_knowledge_base` (via `rag_mcp.py`) |
 
-This keeps the assistant usable both as a standalone CLI agent and as a set of interoperable MCP tools.
+The CLI agent currently connects to `utility_server.py` for its MCP tools. The weather and knowledge-base servers are separate MCP endpoints and are not currently started by `ai.py`.
 
 ---
 
@@ -123,6 +125,7 @@ This keeps the assistant usable both as a standalone CLI agent and as a set of i
 AI_assistant/
 ├── ai.py                      # CLI entrypoint + agent loop
 ├── tools.py                   # Tool schemas and dispatch
+├── mcp_client.py              # MCP connection, tool discovery, and dispatch
 ├── rag.py                     # Chunking, embeddings, similarity search
 ├── memory.py                  # GCS-backed chat persistence
 ├── detect_prompt_injection.py # SVM / TF-IDF injection gate
@@ -160,18 +163,8 @@ AI_assistant/
 
 ---
 
-## Design principles
-
-- **Ground company answers** — Policy responses must come from retrieved chunks, not model memory
-- **Cite sources** — Every knowledge-base answer surfaces document name and chunk id
-- **Fail closed on safety** — Injected prompts never enter the message history
-- **Keep the agent loop bounded** — Tool chaining is hard-capped so runaway calls cannot hang the session
-- **Separate concerns** — Chat orchestration, tools, RAG, memory, and MCP exposure live in focused modules
-
----
-
 <div align="center">
 
-<sub>Built as a practical agent stack — tools, retrieval, memory, and safety in one cohesive loop.</sub>
+<sub>Built as a practical AI agent stack — tools, retrieval, memory, and safety in one cohesive loop.</sub>
 
 </div>

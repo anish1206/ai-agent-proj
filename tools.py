@@ -6,10 +6,6 @@ from rag import search
 from Utilities.utilities import log
 
 
-def get_current_time():
-    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
-
 def get_current_weather(location: str, unit: str = "celsius") -> str:
     try:
         res = requests.get(f"https://wttr.in/{quote(location)}?format=j1", timeout=10)
@@ -21,10 +17,6 @@ def get_current_weather(location: str, unit: str = "celsius") -> str:
         return f"Could not fetch weather for {location}: {e}"
 
     return f"{location}: {temp}° {unit}, {desc}"
-
-
-def get_current_city():
-    return "Pune, India"
 
 
 def search_knowledge_base(query):
@@ -49,30 +41,6 @@ def search_knowledge_base(query):
 
 
 TOOLS = [
-    {
-        "type": "function",
-        "function": {
-            "name": "get_current_time",
-            "description": "Returns the current date and time.",
-            "parameters": {
-                "type": "object",
-                "properties": {},
-                "additionalProperties": False
-            }
-        }
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "get_current_city",
-            "description": "Returns the current location of the user",
-            "parameters": {
-                "type": "object",
-                "properties": {},
-                "additionalProperties": False
-            }
-        }
-    },
     {
         "type": "function",
         "function": {
@@ -117,8 +85,6 @@ TOOLS = [
 ]
 
 FUNCTION_NAME_TO_FUNCTION_MAP = {
-    "get_current_time": get_current_time,
-    "get_current_city": get_current_city,
     "get_current_weather": get_current_weather,
     "search_knowledge_base": search_knowledge_base,
 }
